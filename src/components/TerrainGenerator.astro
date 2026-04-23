@@ -1,0 +1,554 @@
+---
+// Semua state dan logic ada di client-side (<script> di bawah).
+---
+
+<div class="relative h-dvh w-screen overflow-hidden bg-slate-950 text-slate-100">
+  <!-- ============== CANVAS (fullscreen background) ============== -->
+  <!-- touch-none: mencegah browser meng-handle gesture native (scroll/zoom)
+       saat user menggeser terrain. Gesture di-handle custom di orbit-camera. -->
+  <main id="canvas-container" class="absolute inset-0 touch-none">
+    <!-- <canvas> di-inject oleh Three-free WebGL runtime kita -->
+  </main>
+
+  <!-- ============== Tombol hamburger (mobile only) ============== -->
+  <button
+    id="sidebar-toggle"
+    aria-label="Buka panel kontrol"
+    class="md:hidden fixed top-3 left-3 z-40 w-11 h-11 rounded-xl
+           bg-slate-900/85 backdrop-blur-xl ring-1 ring-white/10
+           flex items-center justify-center text-slate-200
+           shadow-lg shadow-black/40 active:scale-95 transition"
+  >
+    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  </button>
+
+  <!-- ============== Backdrop (mobile only) ============== -->
+  <div
+    id="sidebar-backdrop"
+    class="md:hidden fixed inset-0 z-30 bg-black/60 opacity-0 pointer-events-none
+           transition-opacity duration-300"
+  ></div>
+
+  <!-- ============== SIDEBAR ============== -->
+  <!--
+    Mobile: fixed, full height, slide dari kiri, hidden default (-translate-x-full).
+    Desktop (md+): floating glass panel 4px dari tepi, selalu terlihat.
+  -->
+  <aside
+    id="sidebar"
+    class="fixed md:absolute z-40 md:z-10
+           inset-y-0 left-0 md:inset-auto md:top-4 md:left-4 md:bottom-4
+           w-[85vw] max-w-[20rem] md:w-72
+           bg-slate-950/95 md:bg-slate-900/70 backdrop-blur-xl
+           ring-0 md:ring-1 md:ring-white/10 md:rounded-2xl md:shadow-2xl md:shadow-black/50
+           p-5 pt-16 md:pt-5 flex flex-col gap-6 overflow-y-auto overscroll-contain
+           transition-transform duration-300
+           -translate-x-full md:translate-x-0"
+  >
+    <!-- Tombol close (mobile only) -->
+    <button
+      id="sidebar-close"
+      aria-label="Tutup panel"
+      class="md:hidden absolute top-3 right-3 w-9 h-9 rounded-lg
+             bg-white/5 hover:bg-white/10 active:bg-white/15
+             flex items-center justify-center text-slate-300 transition"
+    >
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+    <!-- Brand -->
+    <header>
+      <div class="flex items-center gap-2">
+        <div class="h-2 w-2 rounded-full bg-indigo-400 shadow-[0_0_12px_rgba(129,140,248,0.8)]"></div>
+        <h1 class="text-sm font-semibold tracking-tight">Terrain</h1>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-1">Raw WebGL 2 · Displacement mapping</p>
+    </header>
+
+    <!-- Uploads -->
+    <section class="flex flex-col gap-3">
+      <!-- Heightmap -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Heightmap</span>
+          <span id="heightmap-status" class="text-[10px] text-slate-600"></span>
+        </div>
+        <div class="relative group">
+          <label class="block cursor-pointer">
+            <input id="heightmap-input" type="file" accept="image/*" class="hidden" />
+            <div
+              class="flex items-center gap-2 px-3 py-2.5 pr-10 rounded-lg
+                     bg-white/5 group-hover:bg-white/10 ring-1 ring-white/10
+                     text-[12px] text-slate-300 transition"
+            >
+              <svg class="h-4 w-4 text-indigo-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span id="heightmap-label" class="truncate">Pilih gambar heightmap...</span>
+            </div>
+          </label>
+          <button
+            id="heightmap-clear" type="button" aria-label="Hapus heightmap"
+            style="display: none"
+            class="absolute right-2 top-1/2 -translate-y-1/2
+                   w-6 h-6 rounded-md text-slate-400 hover:text-red-400 hover:bg-white/10
+                   flex items-center justify-center transition"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Sliders: geometri -->
+    <section class="flex flex-col gap-3">
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Ketinggian</span>
+          <span id="scale-value" class="text-xs font-mono text-slate-200 tabular-nums">3.0</span>
+        </div>
+        <input
+          id="scale-input"
+          type="range" min="0" max="10" step="0.1" value="3"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-indigo-500 cursor-pointer"
+        />
+      </div>
+
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Kehalusan</span>
+          <span id="smooth-value" class="text-xs font-mono text-slate-200 tabular-nums">1.0</span>
+        </div>
+        <input
+          id="smooth-input"
+          type="range" min="0" max="5" step="0.1" value="1"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-indigo-500 cursor-pointer"
+        />
+      </div>
+    </section>
+
+    <!-- Sliders: pencahayaan -->
+    <section class="flex flex-col gap-3 border-t border-white/5 pt-4">
+      <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Pencahayaan</div>
+
+      <!-- Compass interactive: drag matahari untuk atur azimuth + elevation -->
+      <div class="flex items-center gap-3">
+        <svg
+          id="sun-compass"
+          width="96" height="96" viewBox="0 0 100 100"
+          class="shrink-0 cursor-grab active:cursor-grabbing select-none"
+        >
+          <defs>
+            <radialGradient id="sun-grad">
+              <stop offset="0%" stop-color="rgb(254, 240, 138)" />
+              <stop offset="60%" stop-color="rgb(251, 191, 36)" />
+              <stop offset="100%" stop-color="rgb(217, 119, 6)" />
+            </radialGradient>
+            <radialGradient id="sky-grad" cx="50%" cy="50%">
+              <stop offset="0%" stop-color="rgba(56, 189, 248, 0.18)" />
+              <stop offset="100%" stop-color="rgba(15, 23, 42, 0.7)" />
+            </radialGradient>
+          </defs>
+
+          <!-- Langit (lingkaran luar) -->
+          <circle cx="50" cy="50" r="45" fill="url(#sky-grad)" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+          <!-- Zenith (lingkaran dalam, matahari jam 12 siang) -->
+          <circle cx="50" cy="50" r="22" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1" stroke-dasharray="2 2" />
+          <!-- Crosshair -->
+          <line x1="50" y1="8"  x2="50" y2="92" stroke="rgba(255,255,255,0.05)" />
+          <line x1="8"  y1="50" x2="92" y2="50" stroke="rgba(255,255,255,0.05)" />
+          <!-- Label mata angin (N=Utara, T=Timur, S=Selatan, B=Barat) -->
+          <text x="50" y="14" fill="rgba(255,255,255,0.4)" font-size="7" text-anchor="middle" font-family="ui-monospace">N</text>
+          <text x="50" y="95" fill="rgba(255,255,255,0.25)" font-size="7" text-anchor="middle" font-family="ui-monospace">S</text>
+          <text x="93" y="53" fill="rgba(255,255,255,0.25)" font-size="7" text-anchor="middle" font-family="ui-monospace">T</text>
+          <text x="7"  y="53" fill="rgba(255,255,255,0.25)" font-size="7" text-anchor="middle" font-family="ui-monospace">B</text>
+
+          <!-- Garis dari pusat ke matahari -->
+          <line id="sun-ray" x1="50" y1="50" x2="68" y2="32"
+                stroke="rgba(251, 191, 36, 0.4)" stroke-width="1.5" />
+          <!-- Sun group — posisi diatur lewat translate di JS -->
+          <g id="sun-group" transform="translate(68 32)">
+            <circle r="16" fill="url(#sun-grad)" opacity="0.2" />
+            <circle r="10" fill="url(#sun-grad)" opacity="0.5" />
+            <circle r="6.5" fill="url(#sun-grad)" />
+          </g>
+        </svg>
+
+        <div class="flex-1 min-w-0 text-[10px] text-slate-500 space-y-1">
+          <div>Drag matahari di bola langit</div>
+          <div class="flex justify-between pt-1 border-t border-white/5">
+            <span>arah</span>
+            <span id="sun-az-display" class="text-slate-300 font-mono">45°</span>
+          </div>
+          <div class="flex justify-between">
+            <span>tinggi</span>
+            <span id="sun-el-display" class="text-slate-300 font-mono">40°</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[10px] text-slate-500">Arah matahari</span>
+          <span id="sun-az-value" class="text-xs font-mono text-slate-200 tabular-nums">45°</span>
+        </div>
+        <input
+          id="sun-az-input"
+          type="range" min="0" max="360" step="1" value="45"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-amber-400 cursor-pointer"
+        />
+      </div>
+
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[10px] text-slate-500">Ketinggian matahari</span>
+          <span id="sun-el-value" class="text-xs font-mono text-slate-200 tabular-nums">40°</span>
+        </div>
+        <input
+          id="sun-el-input"
+          type="range" min="5" max="90" step="1" value="40"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-amber-400 cursor-pointer"
+        />
+      </div>
+
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[10px] text-slate-500">Intensitas matahari</span>
+          <span id="sun-int-value" class="text-xs font-mono text-slate-200 tabular-nums">1.3</span>
+        </div>
+        <input
+          id="sun-int-input"
+          type="range" min="0" max="3" step="0.05" value="1.3"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-amber-400 cursor-pointer"
+        />
+      </div>
+
+      <div>
+        <div class="flex items-baseline justify-between mb-1.5">
+          <span class="text-[10px] text-slate-500">Ambient</span>
+          <span id="amb-value" class="text-xs font-mono text-slate-200 tabular-nums">0.7</span>
+        </div>
+        <input
+          id="amb-input"
+          type="range" min="0" max="2" step="0.05" value="0.7"
+          class="w-full h-1 appearance-none bg-white/10 rounded-full accent-sky-400 cursor-pointer"
+        />
+      </div>
+    </section>
+
+    <!-- Export: OBJ + PNG -->
+    <div class="flex flex-col gap-2">
+      <div class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Export</div>
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          id="export-obj-btn"
+          class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-lg
+                 bg-indigo-600/80 hover:bg-indigo-500 active:bg-indigo-700
+                 text-white text-[11px] font-medium
+                 ring-1 ring-indigo-400/30 shadow-lg shadow-indigo-600/20
+                 transition"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10m0 0L4 17V7" />
+          </svg>
+          <span>3D .obj</span>
+        </button>
+        <button
+          id="export-png-btn"
+          class="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-lg
+                 bg-emerald-600/80 hover:bg-emerald-500 active:bg-emerald-700
+                 text-white text-[11px] font-medium
+                 ring-1 ring-emerald-400/30 shadow-lg shadow-emerald-600/20
+                 transition"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+          <span>Gambar .png</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Wireframe toggle (iOS-style) -->
+    <label class="flex items-center justify-between cursor-pointer group">
+      <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Wireframe</span>
+      <span class="relative inline-flex items-center">
+        <input id="wireframe-input" type="checkbox" class="peer sr-only" />
+        <span
+          class="w-9 h-5 rounded-full bg-white/10 ring-1 ring-white/10
+                 peer-checked:bg-indigo-500 peer-checked:ring-indigo-400/50
+                 transition-colors"
+        ></span>
+        <span
+          class="absolute left-0.5 top-0.5 w-4 h-4 rounded-full bg-white
+                 shadow transition-transform
+                 peer-checked:translate-x-4"
+        ></span>
+      </span>
+    </label>
+
+    <!-- Footer hints -->
+    <footer class="mt-auto text-[10px] text-slate-600 leading-relaxed space-y-1">
+      <div class="flex items-center gap-1.5"><kbd class="px-1 py-0.5 rounded bg-white/5 text-slate-400">drag kiri</kbd> orbit</div>
+      <div class="flex items-center gap-1.5"><kbd class="px-1 py-0.5 rounded bg-white/5 text-slate-400">drag kanan</kbd> geser</div>
+      <div class="flex items-center gap-1.5"><kbd class="px-1 py-0.5 rounded bg-white/5 text-slate-400">scroll</kbd> zoom</div>
+    </footer>
+  </aside>
+
+  <!-- ============== Status overlay (empty state hint) ============== -->
+  <div
+    id="status-overlay"
+    class="pointer-events-none absolute inset-0 flex items-end justify-center pb-10"
+  >
+    <div class="text-[11px] text-slate-500 px-3 py-1.5 rounded-full bg-white/5 backdrop-blur ring-1 ring-white/10">
+      Upload heightmap untuk membentuk terrain 3D
+    </div>
+  </div>
+</div>
+
+<script>
+  import { TerrainScene } from '../lib/terrain';
+
+  const container = document.getElementById('canvas-container');
+  if (!container) throw new Error('Canvas container not found');
+
+  let terrain: TerrainScene;
+  try {
+    terrain = new TerrainScene(container);
+  } catch (err) {
+    console.error('[TerrainScene] init gagal:', err);
+    container.innerHTML = `
+      <div class="h-full flex items-center justify-center p-8">
+        <div class="max-w-md text-center text-sm text-red-300">
+          <div class="font-semibold mb-2">Gagal menginisialisasi WebGL 2</div>
+          <div class="text-red-400/70">${(err as Error).message}</div>
+        </div>
+      </div>`;
+    throw err;
+  }
+  window.addEventListener('beforeunload', () => terrain.dispose());
+
+  // ---- Input wiring ----
+  const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
+
+  // ========= Sidebar toggle (mobile) =========
+  const sidebar = $<HTMLElement>('sidebar');
+  const backdrop = $<HTMLDivElement>('sidebar-backdrop');
+  const toggleBtn = $<HTMLButtonElement>('sidebar-toggle');
+  const closeBtn = $<HTMLButtonElement>('sidebar-close');
+
+  const openSidebar = () => {
+    sidebar.classList.remove('-translate-x-full');
+    backdrop.classList.remove('opacity-0', 'pointer-events-none');
+  };
+  const closeSidebar = () => {
+    sidebar.classList.add('-translate-x-full');
+    backdrop.classList.add('opacity-0', 'pointer-events-none');
+  };
+
+  toggleBtn.addEventListener('click', openSidebar);
+  closeBtn.addEventListener('click', closeSidebar);
+  backdrop.addEventListener('click', closeSidebar);
+
+  const heightmapInput = $<HTMLInputElement>('heightmap-input');
+  const scaleInput     = $<HTMLInputElement>('scale-input');
+  const scaleValue     = $<HTMLSpanElement>('scale-value');
+  const wireframeInput = $<HTMLInputElement>('wireframe-input');
+  const heightmapLabel = $<HTMLSpanElement>('heightmap-label');
+  const heightmapStatus = $<HTMLSpanElement>('heightmap-status');
+  const heightmapClear = $<HTMLButtonElement>('heightmap-clear');
+  const statusOverlay  = $<HTMLDivElement>('status-overlay');
+
+  const HEIGHTMAP_PLACEHOLDER = 'Pilih gambar heightmap...';
+
+  heightmapInput.addEventListener('change', async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    heightmapLabel.textContent = file.name;
+    heightmapStatus.textContent = 'memuat…';
+    try {
+      await terrain.loadHeightmap(file);
+      heightmapStatus.textContent = 'aktif';
+      heightmapStatus.className = 'text-[10px] text-indigo-400';
+      statusOverlay.style.display = 'none';
+      heightmapClear.style.display = 'flex';
+    } catch (err) {
+      console.error(err);
+      heightmapStatus.textContent = 'gagal';
+      heightmapStatus.className = 'text-[10px] text-red-400';
+    }
+  });
+
+  heightmapClear.addEventListener('click', () => {
+    terrain.clearHeightmap();
+    heightmapInput.value = '';
+    heightmapLabel.textContent = HEIGHTMAP_PLACEHOLDER;
+    heightmapStatus.textContent = '';
+    heightmapStatus.className = 'text-[10px] text-slate-600';
+    heightmapClear.style.display = 'none';
+    statusOverlay.style.display = '';
+  });
+
+  scaleInput.addEventListener('input', (e) => {
+    const v = parseFloat((e.target as HTMLInputElement).value);
+    terrain.setDisplacementScale(v);
+    scaleValue.textContent = v.toFixed(1);
+  });
+
+  // Helper: bind range input ke setter TerrainScene + update label.
+  const bindSlider = (
+    inputId: string,
+    valueId: string,
+    setter: (v: number) => void,
+    format: (v: number) => string = (v) => v.toFixed(1),
+  ) => {
+    const input = $<HTMLInputElement>(inputId);
+    const label = $<HTMLSpanElement>(valueId);
+    input.addEventListener('input', (e) => {
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      setter(v);
+      label.textContent = format(v);
+    });
+  };
+
+  bindSlider('smooth-input',  'smooth-value',  (v) => terrain.setSmoothness(v));
+  bindSlider('sun-int-input', 'sun-int-value', (v) => terrain.setSunIntensity(v));
+  bindSlider('amb-input',     'amb-value',     (v) => terrain.setAmbientIntensity(v), (v) => v.toFixed(2));
+
+  wireframeInput.addEventListener('change', (e) => {
+    terrain.setWireframe((e.target as HTMLInputElement).checked);
+  });
+
+  // Export handlers — nama file auto mengikuti nama heightmap kalau ada
+  const baseName = () =>
+    heightmapInput.files?.[0]?.name.replace(/\.[^.]+$/, '') ?? 'terrain';
+
+  $<HTMLButtonElement>('export-obj-btn').addEventListener('click', () => {
+    terrain.downloadOBJ(`${baseName()}.obj`);
+  });
+
+  $<HTMLButtonElement>('export-png-btn').addEventListener('click', () => {
+    terrain.downloadPNG(`${baseName()}.png`);
+  });
+
+  // ============ Sun compass (interactive + sync dengan slider) ============
+  const sunAzInput = $<HTMLInputElement>('sun-az-input');
+  const sunElInput = $<HTMLInputElement>('sun-el-input');
+  const sunAzValue = $<HTMLSpanElement>('sun-az-value');
+  const sunElValue = $<HTMLSpanElement>('sun-el-value');
+  const sunAzDisplay = $<HTMLSpanElement>('sun-az-display');
+  const sunElDisplay = $<HTMLSpanElement>('sun-el-display');
+  const compassSvg = $<SVGSVGElement>('sun-compass');
+  const sunGroup   = $<SVGGElement>('sun-group');
+  const sunRay     = $<SVGLineElement>('sun-ray');
+
+  const COMPASS_CENTER = 50;
+  const COMPASS_RADIUS = 44;
+
+  /**
+   * Konversi (azimuth°, elevation°) → posisi (x, y) di SVG 100×100.
+   *
+   * Posisi radial = 1 - el/90 (zenith di pusat, horizon di tepi).
+   * Posisi angular = azimuth dihitung dari N=+Z searah jarum jam.
+   *   SVG y tumbuh ke bawah → Utara = -y, jadi cos(az) dinegatifkan.
+   */
+  function projectSunToSvg(az: number, el: number): { x: number; y: number } {
+    const azRad = (az * Math.PI) / 180;
+    const r = COMPASS_RADIUS * (1 - Math.min(90, Math.max(0, el)) / 90);
+    return {
+      x: COMPASS_CENTER + r * Math.sin(azRad),
+      y: COMPASS_CENTER - r * Math.cos(azRad),
+    };
+  }
+
+  function renderCompass(az: number, el: number) {
+    const { x, y } = projectSunToSvg(az, el);
+    sunGroup.setAttribute('transform', `translate(${x} ${y})`);
+    sunRay.setAttribute('x2', String(x));
+    sunRay.setAttribute('y2', String(y));
+    sunAzDisplay.textContent = `${az.toFixed(0)}°`;
+    sunElDisplay.textContent = `${el.toFixed(0)}°`;
+    sunAzValue.textContent   = `${az.toFixed(0)}°`;
+    sunElValue.textContent   = `${el.toFixed(0)}°`;
+  }
+
+  function applySun(az: number, el: number) {
+    terrain.setSunAzimuth(az);
+    terrain.setSunElevation(el);
+    sunAzInput.value = az.toFixed(0);
+    sunElInput.value = el.toFixed(0);
+    renderCompass(az, el);
+  }
+
+  // Inisialisasi posisi compass sesuai nilai awal slider
+  renderCompass(parseFloat(sunAzInput.value), parseFloat(sunElInput.value));
+
+  // Slider → compass (sync)
+  sunAzInput.addEventListener('input', (e) => {
+    const az = parseFloat((e.target as HTMLInputElement).value);
+    const el = parseFloat(sunElInput.value);
+    terrain.setSunAzimuth(az);
+    renderCompass(az, el);
+  });
+  sunElInput.addEventListener('input', (e) => {
+    const el = parseFloat((e.target as HTMLInputElement).value);
+    const az = parseFloat(sunAzInput.value);
+    terrain.setSunElevation(el);
+    renderCompass(az, el);
+  });
+
+  // Compass drag: mouse posisi → (az, el)
+  let dragging = false;
+
+  const handleCompassDrag = (clientX: number, clientY: number) => {
+    const rect = compassSvg.getBoundingClientRect();
+    // Map ke koordinat viewBox 0..100
+    const mx = ((clientX - rect.left) / rect.width) * 100;
+    const my = ((clientY - rect.top)  / rect.height) * 100;
+    const dx = mx - COMPASS_CENTER;
+    const dy = my - COMPASS_CENTER;
+    const r  = Math.min(COMPASS_RADIUS, Math.hypot(dx, dy));
+
+    // atan2(dx, -dy): sudut dari utara (atas SVG) searah jarum jam
+    let az = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (az < 0) az += 360;
+
+    // Elevation dari radius: pusat → 90°, tepi → 0° (batas min 5° ikut slider)
+    const el = Math.max(5, Math.min(90, 90 * (1 - r / COMPASS_RADIUS)));
+
+    applySun(az, el);
+  };
+
+  compassSvg.addEventListener('mousedown', (e) => {
+    dragging = true;
+    handleCompassDrag(e.clientX, e.clientY);
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (dragging) handleCompassDrag(e.clientX, e.clientY);
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+
+  // Touch equivalents — tap & drag di compass untuk HP
+  compassSvg.addEventListener('touchstart', (e) => {
+    dragging = true;
+    const t = e.touches[0];
+    handleCompassDrag(t.clientX, t.clientY);
+    e.preventDefault();
+  }, { passive: false });
+  compassSvg.addEventListener('touchmove', (e) => {
+    if (!dragging) return;
+    const t = e.touches[0];
+    handleCompassDrag(t.clientX, t.clientY);
+    e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('touchend',    () => { dragging = false; });
+  window.addEventListener('touchcancel', () => { dragging = false; });
+</script>
