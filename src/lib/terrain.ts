@@ -74,7 +74,7 @@ const DEFAULT_FALLBACK: [number, number, number] = [0.42, 0.40, 0.36];
 const SOLID_UNIFORMS = [
   'uProjection', 'uView', 'uModel',
   'uDisplacementMap', 'uDisplacementScale', 'uDisplacementLod', 'uHasDisplacement',
-  'uPlaneSize',
+  'uPlaneSizeXZ',
   'uAlbedoMap', 'uHasAlbedo', 'uFallbackColor',
   'uLightDir', 'uLightColor', 'uAmbientColor',
 ] as const;
@@ -150,6 +150,8 @@ export class TerrainScene {
   private displacementScale = 3.0;
   private displacementLod = 1.0;     // 0 = max detail (noisy), 5 = sangat halus
   private wireframeMode = false;
+  private terrainWidth = PLANE_SIZE;
+  private terrainLength = PLANE_SIZE;
 
   /** Lighting state — azimuth & elevation dalam derajat (lebih intuitif di UI). */
   private sunAzimuth = 45;    // horizontal angle, 0° = dari +Z, 90° = dari +X
@@ -263,6 +265,7 @@ export class TerrainScene {
       renderer: rendererStr,
       gpuMaxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
     });
+    this.updateModelScale();
     this.loop();
   }
 
@@ -329,6 +332,7 @@ export class TerrainScene {
     this.ambientCache[1] = AMBIENT_BASE[1] * this.ambientIntensity;
     this.ambientCache[2] = AMBIENT_BASE[2] * this.ambientIntensity;
 
+    this.updateModelScale();
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     if (this.wireframeMode) {
@@ -389,7 +393,7 @@ export class TerrainScene {
 
     gl.uniform1f(u.uDisplacementScale, this.displacementScale);
     gl.uniform1f(u.uDisplacementLod,   this.displacementLod);
-    gl.uniform1f(u.uPlaneSize,         PLANE_SIZE);
+    gl.uniform2f(u.uPlaneSizeXZ,       this.terrainWidth, this.terrainLength);
 
     // Bind texture ke texture unit
     gl.activeTexture(gl.TEXTURE0);
@@ -534,17 +538,17 @@ export class TerrainScene {
       const v = uvs[i * 2 + 1];
 
       const h = hasDisp ? sample(u, v) : 0;
-      displacedPos[i * 3]     = positions[i * 3];
+      displacedPos[i * 3]     = positions[i * 3] * (this.terrainWidth / PLANE_SIZE);
       displacedPos[i * 3 + 1] = positions[i * 3 + 1] + h * scale;
-      displacedPos[i * 3 + 2] = positions[i * 3 + 2];
+      displacedPos[i * 3 + 2] = positions[i * 3 + 2] * (this.terrainLength / PLANE_SIZE);
 
       if (hasDisp) {
         const hL = sample(u - tU, v);
         const hR = sample(u + tU, v);
         const hD = sample(u, v - tV);
         const hUp = sample(u, v + tV);
-        const dhdx = ((hR - hL) * 0.5 / tU) * scale / PLANE_SIZE;
-        const dhdz = ((hUp - hD) * 0.5 / tV) * scale / PLANE_SIZE;
+        const dhdx = ((hR - hL) * 0.5 / tU) * scale / this.terrainWidth;
+        const dhdz = ((hUp - hD) * 0.5 / tV) * scale / this.terrainLength;
         const nx = -dhdx, ny = 1, nz = -dhdz;
         const len = Math.hypot(nx, ny, nz);
         displacedNrm[i * 3]     = nx / len;
@@ -587,7 +591,7 @@ export class TerrainScene {
     const lines: string[] = [
       '# Terrain export — Raw WebGL 2 Terrain Generator',
       `# Vertices: ${vertexCount}, Triangles: ${triangleIndices.length / 3}`,
-      `# Plane ${PLANE_SIZE}x${PLANE_SIZE}, Segments ${this.segments}x${this.segments}`,
+      `# Plane ${this.terrainWidth}x${this.terrainLength}, Segments ${this.segments}x${this.segments}`,
       `# Displacement scale: ${scale}`,
       `# Sun baked: azimuth=${this.sunAzimuth}° elevation=${this.sunElevation}° intensity=${this.sunIntensity}`,
       '# Vertex format: v x y z r g b (warna di-bake, viewer compatible: Blender, MeshLab, 3dviewer.net)',
@@ -685,6 +689,16 @@ export class TerrainScene {
     this.displacementScale = value;
   }
 
+  setTerrainWidth(value: number): void {
+    this.terrainWidth = Math.max(1, value);
+    this.updateModelScale();
+  }
+
+  setTerrainLength(value: number): void {
+    this.terrainLength = Math.max(1, value);
+    this.updateModelScale();
+  }
+
   /** LOD mipmap untuk displacement. 0 = detail maksimum (bisa noisy),
    *  semakin besar → semakin halus (low-pass filter oleh mipmap GPU). */
   setSmoothness(lod: number): void {
@@ -698,6 +712,12 @@ export class TerrainScene {
 
   setWireframe(enabled: boolean): void {
     this.wireframeMode = enabled;
+  }
+
+  private updateModelScale(): void {
+    mat4.identity(this.model);
+    this.model[0] = this.terrainWidth / PLANE_SIZE;
+    this.model[10] = this.terrainLength / PLANE_SIZE;
   }
 
   dispose(): void {

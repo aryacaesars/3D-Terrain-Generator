@@ -87,7 +87,7 @@ uniform sampler2D uDisplacementMap;
 uniform float     uDisplacementScale;
 uniform float     uDisplacementLod;
 uniform bool      uHasDisplacement;
-uniform float     uPlaneSize;
+uniform vec2      uPlaneSizeXZ;
 
 uniform sampler2D uAlbedoMap;
 uniform bool      uHasAlbedo;
@@ -124,8 +124,8 @@ void main() {
     float hU = textureLod(uDisplacementMap, vUV + vec2(0.0, t.y), uDisplacementLod).r;
 
     // Turunan parsial di world-space (lihat catatan matematis di memori).
-    float dhdx = (hR - hL) * 0.5 / t.x * uDisplacementScale / uPlaneSize;
-    float dhdz = (hU - hD) * 0.5 / t.y * uDisplacementScale / uPlaneSize;
+    float dhdx = (hR - hL) * 0.5 / t.x * uDisplacementScale / uPlaneSizeXZ.x;
+    float dhdz = (hU - hD) * 0.5 / t.y * uDisplacementScale / uPlaneSizeXZ.y;
 
     N = normalize(vec3(-dhdx, 1.0, -dhdz));
   } else {
